@@ -7,6 +7,8 @@
 
 Where do users drop out between signing up and buying, how fast do buyers convert, and does any segment behave differently? This project answers those questions for 6,000 accounts and 19,822 events (Jan–Jul 2023) across a five-stage funnel: **signup → login → product view → add to cart → purchase**.
 
+**Data provenance — read this first:** the bundled data is synthetic, generated deterministically by [scripts/generate_synthetic_data.py](scripts/generate_synthetic_data.py) (seed 42) and released under CC0 1.0 — re-running the generator reproduces the CSVs in `data/` exactly. The results below demonstrate the method on this synthetic sample — they are not findings about a real store. See [data/LINEAGE.md](data/LINEAGE.md), which also records the earlier unverified sample it replaced.
+
 **Business question:** where do users drop out of the purchase funnel, and what should a team investigate first?
 
 **Tools:** MySQL 8.4 (CTEs, window functions) · Python (pandas, SciPy, matplotlib) · Jupyter · Docker Compose · GitHub Actions
@@ -47,7 +49,7 @@ These are hypotheses to test with A/B experiments, because observational data ca
 | Step | Where |
 | --- | --- |
 | Data (synthetic, CC0): deterministic generator, seed 42 — reproduces the CSVs in `data/` | [scripts/generate_synthetic_data.py](scripts/generate_synthetic_data.py) |
-| Load the CSVs into MySQL with constraints (primary key, foreign key, allowed event types) | [sql/00_schema.sql](sql/00_schema.sql), [sql/01_load_data.sql](sql/01_load_data.sql) |
+| Load the CSVs into MySQL via staging tables (validated, then swapped in one transaction) with constraints (primary key, foreign key, allowed event types) | [sql/00_schema.sql](sql/00_schema.sql), [sql/01_load_data.sql](sql/01_load_data.sql) |
 | Ordered funnel: a user counts at a stage only after reaching the previous one | [sql/02_funnel_metrics.sql](sql/02_funnel_metrics.sql) |
 | Days to first purchase, with a running total from a window function | [sql/03_days_to_purchase.sql](sql/03_days_to_purchase.sql) |
 | Conversion by country | [sql/04_country_segmentation.sql](sql/04_country_segmentation.sql) |
@@ -56,9 +58,9 @@ These are hypotheses to test with A/B experiments, because observational data ca
 | Same metrics in pandas, plus data-quality checks | [src/funnel.py](src/funnel.py) |
 | Charts, chi-square tests, 95% confidence intervals, cohort and sensitivity analysis | [notebooks/funnel_analysis.ipynb](notebooks/funnel_analysis.ipynb) |
 | Cross-check: run every query in MySQL and compare with the pandas result | [scripts/validate_results.py](scripts/validate_results.py) |
-| Check that chart figures are present and valid PNGs | [scripts/check_figures.py](scripts/check_figures.py) |
+| Check that chart figures fully decode as PNGs and match the current data (via a manifest the notebook writes) | [scripts/check_figures.py](scripts/check_figures.py) |
 
-On every push, CI lints the SQL, lints and format-checks the Python (ruff), runs the unit tests (including a MySQL integration test on synthetic edge-case data), runs the notebook, confirms the committed CSVs in `outputs/` are up to date, checks the chart figures, loads the data into a MySQL container, and checks that each query returns exactly the same table as pandas. See [.github/workflows/ci.yml](.github/workflows/ci.yml).
+On every push, CI lints the SQL, lints and format-checks the Python (ruff), runs the unit tests (including MySQL integration tests that compare every field of every query on edge-case data), runs the notebook, confirms the committed CSVs in `outputs/` and the chart manifest are up to date, fully decodes the chart figures and checks them against the current data, loads the data into a MySQL container, and checks that each query returns exactly the same table as pandas — including a record-for-record hash of the loaded tables. See [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## Run it
 
@@ -68,19 +70,19 @@ Requires Python 3.12 and, for the MySQL steps, Docker. `make` is used below (Bas
 git clone https://github.com/omkark2404/ecommerce-funnel-analytics.git
 cd ecommerce-funnel-analytics
 python -m pip install -r requirements-dev.txt
-make test      # unit tests for src/funnel.py (47 tests; 1 MySQL integration test is skipped without a database)
+make test      # unit tests: 75 pass locally; 4 MySQL integration tests are skipped without a database (they run in CI)
 make lint      # sqlfluff for SQL, ruff for Python
 make check     # lint + tests + ruff format check + figure check
-make notebook  # re-run the notebook in place (regenerates outputs/*.csv and outputs/figures/*.png)
-make figures   # check the chart figures are present and valid PNGs
+make notebook  # re-run the notebook in place (regenerates outputs/*.csv, outputs/figures/*.png and the figure manifest)
+make figures   # check the chart figures decode as PNGs and match the current data
 ```
 
-To run the SQL against MySQL as well, copy `.env.example` to `.env`, set `MYSQL_ROOT_PASSWORD`, then:
+To run the SQL against MySQL as well, you need Docker (the `make up` / `validate` / `down` / `reset` steps below; on Windows, run them in WSL or Git Bash with Docker Desktop). Copy `.env.example` to `.env`, set `MYSQL_ROOT_PASSWORD`, then:
 
 ```bash
 make up        # start MySQL in Docker and load the schema + data
 make validate  # run the SQL queries and compare with pandas (also runs the data-quality checks)
-make down      # stop MySQL (keeps its data)
+make down      # stop MySQL (keeps its data in the named mysql-data volume)
 make reset     # stop MySQL and delete its data volume — clean start next time
 ```
 
@@ -99,7 +101,7 @@ Without `make`, run the commands listed in the [Makefile](Makefile) directly.
 
 ```text
 data/        Input CSVs and data documentation (README, LINEAGE)
-docs/        KPI definitions
+docs/        KPI definitions, PR #7 review, branch-protection guide
 sql/         MySQL schema, load script, analysis queries and data-quality checks
 src/         pandas implementation of the funnel metrics
 notebooks/   Full analysis with charts and statistical tests

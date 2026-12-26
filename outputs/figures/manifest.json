@@ -1,0 +1,26 @@
+{
+  "data_sha256": "e1c105833176ae0c1f7deae4e7d1fd9dea9e1332fd158dbadeb9c3e6ebac679e",
+  "figures": {
+    "cohort_conversion.png": {
+      "height": 497,
+      "width": 1215
+    },
+    "country_conversion.png": {
+      "height": 497,
+      "width": 1217
+    },
+    "days_to_purchase.png": {
+      "height": 497,
+      "width": 1217
+    },
+    "funnel.png": {
+      "height": 527,
+      "width": 1217
+    },
+    "step_dropoff.png": {
+      "height": 497,
+      "width": 1517
+    }
+  },
+  "generated_by": "notebooks/funnel_analysis.ipynb"
+}
